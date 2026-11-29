@@ -39,3 +39,19 @@ def test_report_shows_weather_or_a_note():
     h = build_daily_html(s, DAY, site, faults=f, weather=weather.parse(SAMPLE))
     assert "33° / 21°C" in h and "06:53" in h and "18:02" in h and "Open-Meteo.com" in h
     assert "Weather not available" in build_daily_html(s, DAY, site, faults=f)
+
+def test_no_data_report_shows_weather_or_unavailable_note():
+    site = Site(client="X", address="Y", plant_id="P", serial="S", kwp=40)
+
+    # NO DATA + weather available
+    h = build_daily_html([], DAY, site, weather=weather.parse(SAMPLE))
+    assert "NO DATA" in h
+    assert "No data was received for this day." in h
+    assert "Temperature" in h
+    assert "33" in h and "21" in h
+    assert "Open-Meteo.com" in h
+
+    # NO DATA + weather unavailable
+    h = build_daily_html([], DAY, site)
+    assert "NO DATA" in h
+    assert "Weather not available for this report." in h

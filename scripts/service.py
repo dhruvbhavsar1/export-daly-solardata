@@ -66,16 +66,49 @@ def main() -> int:
         print("ERROR: YALGAAR_CLIENT_KEY is not set in .env"); return 2
     root.info("SolarPulse service starting: %d loggers, channel(s) %s, window %s-%s IST, database %s",
               len(loggers), ",".join(channels), st.window_start.strftime("%H:%M"), st.window_end.strftime("%H:%M"), a.db)
+
     if a.collect_now:
         until = svc.ist_now() + dt.timedelta(minutes=a.collect_now)
         svc.collect_window(cfg, channels, store, until)
         svc.finalize_day(svc.ist_now().date(), loggers, store, st)
         return 0
+
+    # Interactive mode for the client
     try:
-        svc.run_forever(cfg, channels, loggers, store, st)
+        hours = float(input("\nHow many hours should data collection run? "))
+        if hours <= 0:
+            print("Please enter a duration greater than zero.")
+            return 1
+
+        start = svc.ist_now().replace(second=0, microsecond=0)
+        until = start + dt.timedelta(hours=hours)
+
+        if until.date() != start.date():
+            print("Please choose a duration that ends before midnight.")
+            return 1
+
+        st.window_start = start.time()
+        st.window_end = until.time()
+
+        print(f"\nCollection starts: {start.strftime('%I:%M %p')}")
+        print(f"Collection ends:   {until.strftime('%I:%M %p')}")
+        print("SolarPulse is collecting data. Keep this window open.\n")
+
+        svc.collect_window(cfg, channels, store, until)
+
+        print("\nCollection finished. Finalizing daily data and generating HTML reports...")
+        svc.finalize_day(start.date(), loggers, store, st)
+
+        print("\nSolarPulse completed successfully.")
+        print("You can find the HTML reports in the out folder.")
+
+    except ValueError:
+        print("Invalid duration. Please enter a number, such as 10.")
+        return 1
     except KeyboardInterrupt:
         root.info("stopped by user")
     return 0
+
 
 
 if __name__ == "__main__":

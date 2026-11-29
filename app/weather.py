@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
+import sys
 import urllib.parse
 import urllib.request
 from typing import Any, Optional
@@ -31,20 +33,33 @@ def parse(data: dict) -> Optional[dict[str, Any]]:
         return None
 
 
-def get_weather(lat: float, lon: float, day: dt.date, timeout: float = 10.0) -> Optional[dict[str, Any]]:
+
+ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+
+
+def _fetch(url: str, q: str, timeout: float):
+    req = urllib.request.Request(f"{url}?{q}", headers={"User-Agent": "solserva-report/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return parse(json.loads(r.read().decode("utf-8")))
+
+
+def get_weather(lat: float, lon: float, day: dt.date, timeout: float = 20.0) -> Optional[dict[str, Any]]:
     key = (round(lat, 2), round(lon, 2), day)
     if key in _cache:
         return _cache[key]
-    q = urllib.parse.urlencode({"latitude": lat, "longitude": lon, "timezone": "Asia/Kolkata", "start_date": str(day), "end_date": str(day),
-                                "daily": "temperature_2m_max,temperature_2m_min,sunrise,sunset", "hourly": "relative_humidity_2m"})
-    for _ in range(2):
-        try:
-            req = urllib.request.Request(f"{URL}?{q}", headers={"User-Agent": "solserva-report/1.0"})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                w = parse(json.loads(r.read().decode("utf-8")))
-            if w:
-                _cache[key] = w
-                return w
-        except Exception:
-            continue
+    q = urllib.parse.urlencode({"latitude": lat, "longitude": lon, "timezone": "Asia/Kolkata",
+                                "start_date": str(day), "end_date": str(day),
+                                "daily": "temperature_2m_max,temperature_2m_min,sunrise,sunset",
+                                "hourly": "relative_humidity_2m"})
+    for url in (URL, ARCHIVE_URL):
+        for attempt in range(3):
+            try:
+                w = _fetch(url, q, timeout)
+                if w:
+                    _cache[key] = w
+                    return w
+                print(f"[weather] {url}: answer received but could not be read", file=sys.stderr)
+            except Exception as e:
+                print(f"[weather] {url} attempt {attempt + 1}: {type(e).__name__}: {e}", file=sys.stderr)
+            time.sleep(2 * (attempt + 1))   # wait 2s, 4s, 6s
     return None

@@ -75,9 +75,9 @@ def test_finalize_maps_devices_to_loggers_and_reports_what_is_missing(tmp_path):
     loggers = lgs(("L1", ["MAC_A"]), ("L2", ["MAC_B"]), ("L3", []), ("L4", ["MAC_X"]))
     rows = {r["serial"]: r for r in svc.finalize_day(FDAY, loggers, store, settings(tmp_path))}
     assert [rows[k]["status"] for k in ("L1", "L2", "L3", "L4")] == ["OK", "OK", "NO DEVICE ID SET", "NO DATA"]
-    assert (tmp_path / "out" / f"solar_report_L1_{FDAY}.html").exists()
-    assert (tmp_path / "out" / f"solar_report_L2_{FDAY}.html").exists()
-    assert not (tmp_path / "out" / f"solar_report_L3_{FDAY}.html").exists()
+    assert (tmp_path / "out" / f"{FDAY:%d-%m-%Y}_Logger L1_NA_1.html").exists()
+    assert (tmp_path / "out" / f"{FDAY:%d-%m-%Y}_Logger L2_NA_2.html").exists()
+    assert not (tmp_path / "out" / f"{FDAY:%d-%m-%Y}_Logger L3_NA_3.html").exists()
     assert store.get_summary("L1", FDAY)["mac"] == "MAC_A" and store.get_summary("L3", FDAY) is None
     assert store.is_finalized(FDAY)
 
@@ -99,7 +99,7 @@ def test_email_goes_to_owner_unless_clients_are_switched_on_and_digest_lists_una
     lg = [svc.LoggerCfg(serial="L1", name="Client A", macs=["MAC_A"], emails=["client@example.com"])]
     svc.finalize_day(FDAY, lg, store, settings(tmp_path, send_email=True, owner_mail=["owner@example.com"]))
     assert [s[1] for s in sent] == [["owner@example.com"], ["owner@example.com"]]
-    assert sent[0][3] == [f"solar_report_L1_{FDAY}.html"]
+    assert sent[0][3] == [f"{FDAY:%d-%m-%Y}_Client A_NA_1.html"]
     assert "MAC_Z" in sent[1][2]                                     # digest names the device nobody owns
     sent.clear()
     svc.finalize_day(FDAY, lg, store, settings(tmp_path, send_email=True, owner_mail=["owner@example.com"], send_to_clients=True))

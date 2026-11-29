@@ -30,6 +30,12 @@ def month_info(daily: dict[dt.date, float], day: dt.date) -> dict:
             "last_year": days_sum(daily, day.year - 1, day.month, day.day) if day.day <= calendar.monthrange(day.year - 1, day.month)[1] else None}
 
 
+def year_info(daily: dict[dt.date, float], day: dt.date) -> dict:
+    """This calendar year so far, counting only stored days through the report day."""
+    mine = {d: v for d, v in daily.items() if d.year == day.year and d <= day}
+    return {"kwh": sum(mine.values()), "days": len(mine)}
+
+
 def monthly_totals(daily: dict[dt.date, float]) -> list[tuple[int, int, float, int]]:
     acc: dict[tuple[int, int], list[float]] = {}
     for d, v in daily.items():
@@ -45,7 +51,7 @@ def perf_ratio(kwh: Optional[float], kwp: Optional[float], psh: Optional[float],
 
 
 def cuf(kwh: Optional[float], kwp: Optional[float], days: int) -> Optional[float]:
-    """F07: CUF % = E / (P_DC x hours). Month: all calendar hours of the elapsed days."""
+    """F07: CUF % = E / (P_DC x 24 x days with data)."""
     if kwh is None or not kwp or days <= 0:
         return None
     return kwh / (kwp * 24 * days) * 100

@@ -88,6 +88,7 @@ def dedupe(samples: list[dict]) -> list[dict]:
 def summarize(samples: list[dict], site: Site) -> dict[str, Any]:
     s = dedupe(samples)
     out: dict[str, Any] = {"n": len(s)}
+    
     if not s:
         return out
     energy = max(x["e_kwh"] for x in s)  # daily counter, full day (not only the window)
@@ -217,6 +218,14 @@ def _inr(v: Optional[float]) -> str:
         s = head + "," + tail
     return ("-" if (v or 0) < 0 else "") + s
 
+def report_filename(day: dt.date, site: Site, ext: str = "html") -> str:
+    """DDMMYYYY_PLANT OWNER NAME_PLANT CAPACITY_LOGGER NUMBER.ext   e.g. 15112026_RAJ PACKAGING_64KW_015.html
+    LOGGER NUMBER = the last 3 digits of the logger serial. Characters Windows does not allow in file names are removed."""
+    bad = '\\/:*?"<>|'
+    owner = " ".join("".join(c for c in (site.client or site.serial) if c not in bad).split()).strip(" .") or site.serial
+    cap = f"{site.kwp:g}KW" if site.kwp else "NA"
+    digits = "".join(c for c in site.serial if c.isdigit())
+    return f"{day:%d-%m-%Y}_{owner}_{cap}_{(digits or site.serial)[-3:]}.{ext}"
 
 def _slots(s: list[dict]) -> list[tuple[str, float]]:
     """Today's energy split by time of day, from differences of the inverter's daily counter."""
@@ -330,8 +339,20 @@ def build_daily_html(samples: list[dict], day: dt.date, site: Site,
     esc = html.escape
     gen_dt = generated_at or (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(hours=5, minutes=30))
     gen_at = gen_dt.strftime("%d %b %Y, %H:%M IST")
+    if weather:
+        w = weather
+        wx = (f'<div class="quad"><div class="mini"><small>Temperature</small><strong>{w["tmax"]:.0f}° / {w["tmin"]:.0f}°C</strong><small>max / min</small></div>'
+              f'<div class="mini"><small>Humidity</small><strong>{_f(w["humidity"], 0, "%")}</strong><small>average in daylight</small></div>'
+              f'<div class="mini"><small>Sunrise</small><strong>{w["sunrise"]:%H:%M}</strong><small>IST</small></div>'
+              f'<div class="mini"><small>Sunset</small><strong>{w["sunset"]:%H:%M}</strong><small>{w["daylight_h"]:.1f} h of daylight</small></div></div>')
+    else:
+        wx = '<p class="note">Weather not available for this report.</p>'
+    wsec = (f'<section class="panel" style="margin-top:18px"><h2>Weather &amp; sun — {esc(site.city)}</h2><div class="caption">Basic conditions for {day:%d %b %Y}</div>{wx}'
+            '<p class="note">Weather data by <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo.com</a> (CC BY 4.0).</p></section>')
     if not s:
-        return _page(site, day, gen_at, '<div class="notice">No data was received for this day. Nothing is shown as zero.</div>', "NO DATA")
+         notice = '<div class="notice">No data was received for this day. Nothing is shown as zero.</div>'
+         return _page(site, day, gen_at, notice + wsec, "NO DATA")
+    
     NA = '<span class="dim">N/A</span>'
     row = lambda a, b: f'<div class="row"><span>{a}</span><b>{b}</b></div>'
     e, kw, kwp = m["energy"], [x["p_kw"] for x in s], site.kwp
@@ -360,7 +381,10 @@ def build_daily_html(samples: list[dict], day: dt.date, site: Site,
     # ---- derived values
     psh = site.psh
     pr_day, pr_mon = calc.perf_ratio(e, kwp, psh), calc.perf_ratio(mon, kwp, psh, mi["days"])
-    cuf_m = calc.cuf(mon, kwp, mi["elapsed"]); cuf_c = calc.cuf_class(cuf_m)
+    yi = calc.year_info(hist, day)
+    cuf_d = calc.cuf(e, kwp, 1); cuf_d_c = calc.cuf_class(cuf_d)
+    cuf_m = calc.cuf(mi["kwh"], kwp, mi["days"]); cuf_m_c = calc.cuf_class(cuf_m)
+    cuf_y = calc.cuf(yi["kwh"], kwp, yi["days"]); cuf_y_c = calc.cuf_class(cuf_y)
     exp_mon = kwp * psh * mi["days"] if (kwp and psh) else None
     yld_m = mon / kwp if kwp else None
     f = site.co2_kg_per_kwh
@@ -487,21 +511,11 @@ def build_daily_html(samples: list[dict], day: dt.date, site: Site,
 {row("Unit Generation (kWh / kWp / Month)", _f(yld_m, 2))}{row("Same Unit Generation Today", _f(e / kwp if kwp else None, 2, " kWh/kWp"))}</div></section>
 <section class="cols equal"><div class="panel"><h2>All calculation</h2><div class="caption">Calculated from logger data (month so far, {mi['days']} stored day{'s' if mi['days'] != 1 else ''})</div>
 {row("Expected kWh (kWp × sun hours × days)", _f(exp_mon, 1, " kWh"))}{row("Actual kWh", f"{mon:.1f} kWh")}{row("Performance Ratio", _f(pr_mon, 1, "%"))}{row("Specific Yield (F06)", _f(yld_m, 2, " kWh/kWp"))}
-{row("CUF (Month)", f'<span class="{cuf_c}">{_f(cuf_m, 1, "%")}</span>')}{row(f"CO₂ Offset (est., {f:g} kg/kWh)", f"{co2_m:.1f} kg")}{row("Estimated value", money(val_m))}</div>
+{row("CUF (Day)", f'<span class="{cuf_d_c}">{_f(cuf_d, 1, "%")}</span>')}{row("CUF (Month)", f'<span class="{cuf_m_c}">{_f(cuf_m, 1, "%")}</span><small class="dim"> · {mi["days"]} day{"s" if mi["days"] != 1 else ""} of data</small>')}{row("CUF (Year)", f'<span class="{cuf_y_c}">{_f(cuf_y, 1, "%")}</span><small class="dim"> · {yi["days"]} day{"s" if yi["days"] != 1 else ""} of data</small>')}{row(f"CO₂ Offset (est., {f:g} kg/kWh)", f"{co2_m:.1f} kg")}{row("Estimated value", money(val_m))}</div>
 <div class="panel"><h2>Financial Data</h2><div class="caption">Estimates at the tariff below</div>
 {row("Estimated value this month", money(val_m))}{row("Tariff", f"₹{site.tariff:.2f} / Unit")}{row("Annual Saving (estimate)", money(annual))}{row("Payback", _f(payback_m, 1, " months"))}{row("Actual Saving", "— (meter needed)")}{row("Date &amp; Time of Report Generation", gen_at)}</div></section>{sw}"""
 
-    if weather:
-        w = weather
-        wx = (f'<div class="quad"><div class="mini"><small>Temperature</small><strong>{w["tmax"]:.0f}° / {w["tmin"]:.0f}°C</strong><small>max / min</small></div>'
-              f'<div class="mini"><small>Humidity</small><strong>{_f(w["humidity"], 0, "%")}</strong><small>average in daylight</small></div>'
-              f'<div class="mini"><small>Sunrise</small><strong>{w["sunrise"]:%H:%M}</strong><small>IST</small></div>'
-              f'<div class="mini"><small>Sunset</small><strong>{w["sunset"]:%H:%M}</strong><small>{w["daylight_h"]:.1f} h of daylight</small></div></div>')
-    else:
-        wx = '<p class="note">Weather not available for this report.</p>'
-    wsec = (f'<section class="panel" style="margin-top:18px"><h2>Weather &amp; sun — {esc(site.city)}</h2><div class="caption">Basic conditions for {day:%d %b %Y}</div>{wx}'
-            '<p class="note">Weather data by <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo.com</a> (CC BY 4.0).</p></section>')
-
+  
     comm = f'<b class="{"" if online else "warn"}">{"ONLINE" if online else "OFFLINE since " + format(last_t, "%H:%M")}</b>'
     fl = "No fault message received" if faults is None else ("None active" if not active_flags else "Active: " + ", ".join(tp.code_label(x) for x in active_flags))
     sysh = f"""

@@ -83,4 +83,45 @@ def test_indian_rupee_grouping_and_roi_formula():
     h = build_daily_html(s, DAY, site, faults=f)
     life = s[-1]["total_kwh"]
     assert f"₹{_inr(life * 7.0)}" in h and "₹10,00,000" in h                      # Recovered = lifetime kWh x tariff
-    assert f"{life * 7.0 / 1000000 * 100:.1f}%" in h                              # ROI = recovered x 100 / invested
+    assert f"{life * 7.0 / 1000000 * 100:.1f}%" in h          
+    
+     
+
+def test_report_file_name_format():
+    from app.html_report import report_filename
+    d = dt.date(2026, 11, 15)
+    s = lambda **k: Site(**{"client": "RAJ PACKAGING", "address": "-", "plant_id": "x", "serial": "1380242000015", "kwp": 64, **k})
+    assert report_filename(d, s()) == "15-11-2026_RAJ PACKAGING_64KW_015.html"
+    assert report_filename(d, s(kwp=7.5), "pdf") == "15-11-2026_RAJ PACKAGING_7.5KW_015.pdf"
+    assert report_filename(d, s(kwp=None)) == "15-11-2026_RAJ PACKAGING_NA_015.html"
+    assert report_filename(d, s(client='A/B: "C"?  D.'), "html") == "15-11-2026_AB C D_64KW_015.html"                    # ROI = recovered x 100 / invested
+
+
+def test_cuf_day_month_year_and_year_info():
+    assert calc.cuf(4800, 1000, 1) == 20.0
+    assert calc.cuf(135000, 1000, 30) == 18.75
+    assert round(calc.cuf(1650000, 1000, 365), 2) == 18.84
+
+    hist = {
+        dt.date(2025, 12, 31): 900.0,
+        dt.date(2026, 10, 15): 200.0,
+        dt.date(2026, 11, 5): 300.0,
+        dt.date(2026, 11, 20): 999.0,
+        dt.date(2027, 1, 1): 1000.0,
+    }
+    assert calc.year_info(hist, DAY) == {"kwh": 500.0, "days": 2}
+
+    s, f = day_with_stop()
+    site = Site(client="X", address="Y", plant_id="P1", serial="S1", kwp=40)
+    h = build_daily_html(s, DAY, site, faults=f, history=hist)
+    assert all(label in h for label in ("CUF (Day)", "CUF (Month)", "CUF (Year)"))
+    year_cuf = calc.cuf(500.0 + s[-1]["e_kwh"], 40, 3)
+    assert f'<span class="{calc.cuf_class(year_cuf)}">{year_cuf:.1f}%</span>' in h
+    assert 'CUF (Month)' in h and '· 2 days of data' in h
+    assert 'CUF (Year)' in h and '· 3 days of data' in h
+
+    no_capacity = Site(client="X", address="Y", plant_id="P1", serial="S1", kwp=None)
+    h = build_daily_html(s, DAY, no_capacity, faults=f, history=hist)
+    cuf_rows = [line for line in h.splitlines() if any(f'>{label}<' in line for label in ("CUF (Day)", "CUF (Month)", "CUF (Year)"))]
+    assert len(cuf_rows) == 1
+    assert cuf_rows[0].count("N/A") == 3

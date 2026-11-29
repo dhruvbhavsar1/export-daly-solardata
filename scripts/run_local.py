@@ -14,7 +14,7 @@ import argparse, datetime as dt, json, os, re, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from app.html_report import build_daily_html, parse_message, parse_faults, dedupe   # noqa: E402
+from app.html_report import build_daily_html, parse_message, parse_faults, dedupe,report_filename   # noqa: E402
 from app.service import LoggerCfg, Settings, site_for                               # noqa: E402
 from app.trips import detect_trips                                                  # noqa: E402
 from app.weather import get_weather                                                 # noqa: E402
@@ -85,7 +85,7 @@ def main() -> int:
         html_ = build_daily_html(today, day, site, history=hist, faults=fday(day) or None,
                                  trips=detect_trips(today, fday(day), day, site.tariff), month_trips=month_trips,
                                  weather=get_weather(site.lat, site.lon, day))
-        out = out_dir / f"solar_report_{p['serial']}_{day}.html"
+        out = out_dir / report_filename(day, site, "html")
         out.write_text(html_, encoding="utf-8")
         print(f"{p['serial']} {p['client']}: {len(today)} readings -> {out.name}")
     return 0

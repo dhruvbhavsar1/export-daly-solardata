@@ -39,9 +39,10 @@ MAC_TO_SERIAL = {
     "0608040905030704": "1380244000082",   # CHETAN POPATBHAI DEVANI
     "0501060802080608": "1380242000015",   # RAJ PACKAGING
     "0608040905040703": "1380244000091",   # RAJ TEXTURISOR
-    "0501060806030409": "1380242000040",   # RAGHUVEER PACKAGING
+    "0501060801050809": "1380240700010",# RAGHUVEER PACKAGING
     "0501060802070903": "1465242100028",   # Piyushkumar Dhameliya
-    "0501060806030409": "1380242000046",   #
+    "0501060806030409": "1380242000046",  
+    "0608040905040801": "1380244000093", #
 }
 
 def load_env_file(env_path: Path):
@@ -143,6 +144,10 @@ def print_summary():
     print(f"Files are in: {OUT_DIR}")
     print("================================")
 
+def announce_if_new(mac: str, fname: str):
+    """Print a clear line the first time a device that is not in MAC_TO_SERIAL sends something."""
+    if mac not in MAC_TO_SERIAL and counts.get(fname) == 1:
+        print(f"[NEW DEVICE] id={mac}  is not in MAC_TO_SERIAL, saved in {fname}")
 
 def main():
     parser = argparse.ArgumentParser(description="Yalgaar capture by device")
@@ -174,6 +179,7 @@ def main():
             print("[DUP] duplicate skipped")
         else:
             print(f"[DATA] {fname}  chars={len(text)}  total_for_this={counts[fname]}")
+            announce_if_new(extract_header_mac(text), fname)
 
     def on_presence(data):
         pass

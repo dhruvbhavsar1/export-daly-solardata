@@ -18,3 +18,11 @@ data/*
 out/
 logs/
 reports/
+logger_data/
+dist/
+build/
+
+build/
+dist/
+scripts/logger_data/
+scripts/logger_data/

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from app import yalgaar_client as yc
-from app.html_report import Site, build_daily_html, dedupe, parse_faults, parse_message, summarize
+from app.html_report import Site, build_daily_html, dedupe, parse_faults, parse_message, report_filename, summarize
 from app.trips import detect_trips
 from app.weather import get_weather
 from app.mailer import send as send_mail, split_addresses
@@ -281,21 +281,36 @@ def finalize_day(day: dt.date, loggers: list[LoggerCfg], store: Store, st: Setti
         if not lg.macs:
             row["status"] = "NO DEVICE ID SET"
             log.warning("%s: no device id assigned in loggers.json", lg.serial); rows.append(row); continue
+        
+        site = site_for(lg, st)
         counts = {m: store.count_for_mac(m, day) for m in lg.macs}
         mac = max(counts, key=counts.get)
+
         if counts[mac] == 0:
-            log.warning("%s: no readings on %s", lg.serial, day); rows.append(row); continue
+            log.warning("%s: no readings on %s", lg.serial, day)
+            weather = get_weather(site.lat, site.lon, day)
+            html = build_daily_html([], day, site, weather=weather)
+            hp = st.out_dir / report_filename(day, site, "html")
+            hp.write_text(html, encoding="utf-8")
+            if st.make_pdf:
+                _pdf(hp)
+            rows.append(row)
+            continue
+
         samples = store.day_samples(mac, day)
-        site = site_for(lg, st)
         m = summarize(samples, site)
         if not m.get("n"):
-            rows.append(row); continue
+            rows.append(row)
+            continue
+        if not m.get("n"):
+            rows.append(row); 
+            continue
         faults = store.day_faults(mac, day)
         trips = detect_trips(samples, faults, day, site.tariff)
         html = build_daily_html(samples, day, site, history=store.energy_history(lg.serial), faults=faults or None,
                                 trips=trips, month_trips=store.trips_before(lg.serial, day),
                                 weather=get_weather(site.lat, site.lon, day))
-        hp = st.out_dir / f"solar_report_{lg.serial}_{day}.html"
+        hp = st.out_dir / report_filename(day, site, "html")
         hp.write_text(html, encoding="utf-8")
         pdf = _pdf(hp) if st.make_pdf else None
         store.upsert_summary(lg.serial, day, mac, m, expected)
